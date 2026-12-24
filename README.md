@@ -9,7 +9,7 @@ cp .env.example .env      # optional
 docker compose up --build
 ```
 
-Open <http://localhost:8000>, go to **Settings**, and add your keys.
+Open <http://localhost:8000>, register an account, go to **Settings**, and add your keys. Each user has their own keys, logo, videos and history. There is no password reset by email yet.
 
 If ComfyUI runs on the same machine, use `http://host.docker.internal:8188` and start ComfyUI with `--listen`. On Linux, check your firewall keeps port 8188 off the public network.
 
@@ -86,8 +86,8 @@ git push -u origin main
 
 Use a host with persistent disk and enough CPU and RAM for FFmpeg and Whisper (2 vCPU / 4 GB is a sensible start).
 
-- Set `APP_PASSWORD` (login user is `admin`) and `ALLOWED_HOSTS=your.domain`.
-- Terminate HTTPS in a reverse proxy that preserves the `Host` header. Basic auth over plain HTTP is not safe.
+- Set `ALLOWED_HOSTS=your.domain`, `APP_SECRET` (long and random) and `BLOCK_PRIVATE_URLS=1`. Anyone who can open the site can register.
+- Terminate HTTPS in a reverse proxy that preserves the `Host` header. Logging in over plain HTTP is not safe.
 - Change the compose port mapping if the proxy is not on the same machine.
 - Run a single instance: the job queue is in-process.
 
@@ -96,12 +96,11 @@ Use a host with persistent disk and enough CPU and RAM for FFmpeg and Whisper (2
 The free plan has 512 MB RAM and 0.1 CPU, sleeps after 15 minutes without traffic, and wipes its disk on every sleep, restart and deploy. To fit:
 
 - Set `LITE_MODE=1`: 720p at 24 fps, one FFmpeg thread, captions from voiceover timings instead of Whisper.
-- Set `APP_PASSWORD` (required on Render; the app refuses to start without it).
-- Enter keys on the Settings page and tick **Remember keys in this browser**: the browser sends them back after a wipe. They are stored unencrypted there, so do this only on your own device.
-- Or put keys in the service's **Environment** tab, which survives a wipe for every browser. Any setting works as `REELFLOW_<NAME>`: `REELFLOW_LLM_PROVIDER`, `REELFLOW_LLM_API_KEY`, `REELFLOW_PEXELS_API_KEY`, `REELFLOW_IG_USER_ID`, `REELFLOW_YT_REFRESH_TOKEN` and so on (names are in `backend/app/settings_store.py`).
-- Keep the browser tab open while a video renders, and download it when it is done. Videos, history and the uploaded logo are lost when the service sleeps.
+- Set `DATABASE_URL` to a permanent Postgres database, such as a free one from neon.com. The app refuses to start on Render without it, because accounts would be deleted with the disk. Render's own free Postgres expires after 30 days.
+- Set `APP_SECRET` to a long random value and keep it: it encrypts users' saved keys.
+- Keep the browser tab open while a video renders, and download it when it is done. Videos are lost when the service sleeps; accounts, keys, logos and history are kept.
 
-**Secrets** are stored unencrypted in `storage/reelflow.db`. Protect and back up that folder accordingly.
+**Secrets** are encrypted in the database with `APP_SECRET` (or `storage/app-secret` if unset). Anyone with both can read them, so protect and back up both.
 
 ## Layout
 

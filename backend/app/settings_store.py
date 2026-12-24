@@ -1,10 +1,14 @@
-"""Key/value settings. Secrets never leave the server: the API returns a mask."""
+"""Key/value settings, per user. Secrets are encrypted at rest and never leave the server: the API returns a mask."""
+import base64
+import hashlib
 import json
-import os
 
-from .config import LITE_MODE
+from cryptography.fernet import Fernet, InvalidToken
+
+from .config import APP_SECRET, LITE_MODE
 from .db import Session, Setting
 
+_fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(APP_SECRET.encode()).digest()))
 MASK = "********"
 
 DEFAULT_MODELS = {
@@ -65,27 +69,34 @@ SECRETS = {
 }
 
 
-def from_env() -> dict[str, str]:
-    """REELFLOW_PEXELS_API_KEY etc.: for hosts whose disk is wiped on restart."""
-    return {k: v.strip() for k in DEFAULTS if k != "logo_file" and (v := os.getenv(f"REELFLOW_{k.upper()}"))}
+def _open(key: str, value: str) -> str:
+    if key not in SECRETS or not value:
+        return value
+    try:
+        return _fernet.decrypt(value.encode()).decode()
+    except InvalidToken:  # APP_SECRET changed: the user has to enter the key again
+        return ""
 
 
-def load() -> dict[str, str]:
+def load(user_id: str) -> dict[str, str]:
     with Session() as s:
-        stored = {row.key: row.value for row in s.query(Setting).all()}
-    return {**DEFAULTS, **from_env(), **{k: v for k, v in stored.items() if k in DEFAULTS}}
+        stored = {row.key: row.value for row in s.query(Setting).filter(Setting.user_id == user_id)}
+    return {**DEFAULTS, **{k: _open(k, v) for k, v in stored.items() if k in DEFAULTS}}
 
 
-def public() -> dict[str, str]:
-    return {k: (MASK if k in SECRETS and v else v) for k, v in load().items()}
+def public(user_id: str) -> dict[str, str]:
+    return {k: (MASK if k in SECRETS and v else v) for k, v in load(user_id).items()}
 
 
-def save(values: dict[str, str]) -> None:
+def save(user_id: str, values: dict[str, str]) -> None:
     with Session.begin() as s:
         for key, value in values.items():
             if key not in DEFAULTS or (key in SECRETS and value == MASK):
                 continue
-            s.merge(Setting(key=key, value=value.strip()))
+            value = value.strip()
+            if key in SECRETS and value:
+                value = _fernet.encrypt(value.encode()).decode()
+            s.merge(Setting(user_id=user_id, key=key, value=value))
 
 
 def model_for(cfg: dict) -> str:

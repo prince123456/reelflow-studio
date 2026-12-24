@@ -1,13 +1,14 @@
 """Real FFmpeg rendering with the network services (LLM, TTS, stock video, Meta) faked."""
 import json
 import subprocess
+import uuid
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, pipeline, publisher, settings_store
-from app.db import get_job
+from app import auth, config, pipeline, publisher, settings_store
+from app.db import Session, Setting, User, get_job
 from app.main import app
 from app.schemas import JobRequest, Script
 from app.services import ffmpeg, llm, meta, net, r2, tts, visuals, youtube
@@ -27,7 +28,16 @@ def media(args, dest):
 def client(monkeypatch):
     monkeypatch.setattr(pipeline, "start_worker", lambda: None)  # tests run tasks inline
     with TestClient(app) as c:
+        c.user = sign_up(c)
         yield c
+
+
+def sign_up(c):
+    """Register a new account in this client and return its id."""
+    email = f"{uuid.uuid4().hex}@example.com"
+    assert c.post("/api/auth/register", json={"email": email, "password": "long enough"}).status_code == 201
+    with Session() as s:
+        return s.query(User).filter(User.email == email).one().id
 
 
 @pytest.fixture
@@ -57,7 +67,7 @@ def video_info(path):
 def test_render(client, fakes, fmt):
     logo = media(["-f", "lavfi", "-i", "color=c=red:size=200x80", "-frames:v", "1"], config.STORAGE / "l.png")
     assert client.post("/api/settings/logo", files={"file": ("l.png", logo.read_bytes(), "image/png")}).status_code == 200
-    settings_store.save({"caption_engine": "tts"})
+    settings_store.save(client.user, {"caption_engine": "tts"})
     job = client.post("/api/jobs", json={"format": fmt, "topic": "habits", "duration": 30}).json()
     pipeline.handle({"kind": "render", "job_id": job["id"]})
     done = client.get(f"/api/jobs/{job['id']}").json()
@@ -70,7 +80,7 @@ def test_render(client, fakes, fmt):
         workdir = config.RENDERS / job["id"]
         ig = workdir / "instagram.mp4"
         ffmpeg.finalize(workdir / "video.mp4", workdir / "voice.wav", workdir / "subs_ig.ass", ig,
-                        (1080, 1920), crop_from_wide=True, **publisher.logo_options(settings_store.load()))
+                        (1080, 1920), crop_from_wide=True, **publisher.logo_options(settings_store.load(client.user), client.user, workdir))
         cropped = video_info(ig)["video"]
         assert (cropped["width"], cropped["height"]) == (1080, 1920)
     assert client.get(done["video_url"], headers={"Range": "bytes=0-10"}).status_code == 206
@@ -81,7 +91,7 @@ def test_secrets_are_masked_and_preserved(client):
     values = client.get("/api/settings").json()["values"]
     assert values["pexels_api_key"] == settings_store.MASK
     client.put("/api/settings", json={"pexels_api_key": settings_store.MASK})
-    assert settings_store.load()["pexels_api_key"] == "abc123"
+    assert settings_store.load(client.user)["pexels_api_key"] == "abc123"
 
 
 def test_guards(client):
@@ -135,7 +145,7 @@ def test_publish_to_meta(client, monkeypatch, fmt, duration, endpoint):
     monkeypatch.setattr(r2, "upload", lambda path, cfg: (path.name, f"https://cdn.example/{path.name}"))
     monkeypatch.setattr(r2, "delete", lambda key, cfg: deleted.append(key))
     monkeypatch.setattr(ffmpeg, "finalize", lambda video, audio, subs, dest, *a, **k: dest.parent.mkdir(exist_ok=True) or dest.write_bytes(b"x"))
-    settings_store.save({k: "x" for k in ("ig_user_id", "ig_access_token", "fb_page_id", "fb_access_token",
+    settings_store.save(client.user, {k: "x" for k in ("ig_user_id", "ig_access_token", "fb_page_id", "fb_access_token",
                                           "r2_endpoint", "r2_access_key", "r2_secret_key", "r2_bucket", "r2_public_url")})
     job = client.post("/api/jobs", json={"format": fmt, "topic": "habits"}).json()
     pipeline.update_job(job["id"], script=SCRIPT, duration=duration, status="done")
@@ -149,24 +159,86 @@ def test_publish_to_meta(client, monkeypatch, fmt, duration, endpoint):
     assert len(calls) == before  # no double posting
 
 
-def test_settings_from_env(client, monkeypatch):
-    monkeypatch.setenv("REELFLOW_YT_CLIENT_SECRET", " from-env ")
-    assert settings_store.load()["yt_client_secret"] == "from-env"
-    assert settings_store.public()["yt_client_secret"] == settings_store.MASK
-    settings_store.save({"yt_client_secret": "saved"})  # the Settings page wins until the disk is wiped
-    assert settings_store.load()["yt_client_secret"] == "saved"
-
-
-def test_render_needs_password():
+def test_render_config():
     import os
     import sys
-    code = "import app.config as c; print(c.ALLOWED_HOSTS, c.FPS, c.SIZES)"
-    env = {**os.environ, "RENDER": "true", "RENDER_EXTERNAL_HOSTNAME": "x.onrender.com", "LITE_MODE": "1"}
+    code = "import app.config as c; print(c.ALLOWED_HOSTS, c.FPS, c.SIZES, c.DATABASE_URL, c.BLOCK_PRIVATE_URLS)"
+    env = {**os.environ, "RENDER": "true", "RENDER_EXTERNAL_HOSTNAME": "x.onrender.com", "LITE_MODE": "1", "DATABASE_URL": ""}
     run = lambda **extra: subprocess.run([sys.executable, "-c", code], env={**env, **extra}, capture_output=True,
                                          text=True, cwd=config.ROOT / "backend")
-    assert "Set APP_PASSWORD" in run().stderr
-    out = run(APP_PASSWORD="pw").stdout
-    assert "x.onrender.com" in out and "24" in out and "(720, 1280)" in out
+    assert "Set DATABASE_URL" in run().stderr
+    assert "Set APP_SECRET" in run(DATABASE_URL="postgres://u:p@h/d").stderr
+    out = run(DATABASE_URL="postgres://u:p@h/d", APP_SECRET="x" * 32).stdout
+    assert "x.onrender.com" in out and "(720, 1280)" in out and "postgresql+psycopg://u:p@h/d True" in out
+
+
+def test_register_login_logout(client):
+    creds = {"email": f"{uuid.uuid4().hex}@Example.com", "password": "correct horse"}
+    r = client.post("/api/auth/register", json=creds)
+    assert r.status_code == 201 and "HttpOnly" in r.headers["set-cookie"] and "Secure" not in r.headers["set-cookie"]
+    assert client.get("/api/auth/me").json() == {"email": creds["email"].lower()}
+    old = client.cookies.get(auth.COOKIE)
+    assert client.post("/api/auth/logout").status_code == 204
+    client.cookies.clear()
+    client.cookies.set(auth.COOKIE, old)
+    assert client.get("/api/auth/me").status_code == 401  # logout ends the session on the server
+    client.cookies.clear()
+    assert client.post("/api/auth/register", json=creds).status_code == 409
+    assert client.post("/api/auth/register", json={**creds, "password": "short"}).status_code == 422
+    assert client.post("/api/auth/login", json={**creds, "password": "wrong horse"}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": "no@one.example", "password": "wrong horse"}).status_code == 401
+    r = client.post("/api/auth/login", json=creds, headers={"X-Forwarded-Proto": "https"})
+    assert r.status_code == 200 and "Secure" in r.headers["set-cookie"]
+
+
+def test_login_is_rate_limited(client, monkeypatch):
+    monkeypatch.setattr(auth, "login_limit", auth.Limiter(2, 60))
+    codes = [client.post("/api/auth/login", json={"email": "a@b.co", "password": "wrong horse"}).status_code for _ in range(3)]
+    assert codes == [401, 401, 429]
+
+
+def test_everything_needs_login(client):
+    client.cookies.clear()
+    open_paths = {"/api/health", "/api/auth/register", "/api/auth/login", "/api/auth/logout"}
+    checked = 0
+    for path, methods in app.openapi()["paths"].items():
+        for method in methods:
+            if path not in open_paths:
+                assert client.request(method, path.replace("{job_id}", "x")).status_code == 401, (method, path)
+                checked += 1
+    assert checked >= 12
+
+
+def test_users_are_separate(client):
+    client.put("/api/settings", json={"pexels_api_key": "abc123"})
+    client.post("/api/settings/logo", files={"file": ("l.png", b"\x89PNG\r\n\x1a\nx", "image/png")})
+    job = client.post("/api/jobs", json={"topic": "habits"}).json()["id"]
+    with Session() as s:  # encrypted at rest
+        assert "abc123" not in s.get(Setting, (client.user, "pexels_api_key")).value
+    first = client.user
+    client.cookies.clear()
+    sign_up(client)
+    assert client.get("/api/settings").json()["values"]["pexels_api_key"] == ""
+    assert client.get("/api/settings/logo").status_code == 404
+    assert client.get("/api/jobs").json() == []
+    for method, path in (("GET", ""), ("GET", "/video"), ("DELETE", "")):
+        assert client.request(method, f"/api/jobs/{job}{path}").status_code == 404
+    assert client.post(f"/api/jobs/{job}/publish", json={"platforms": ["youtube"]}).status_code == 404
+    assert settings_store.load(first)["pexels_api_key"] == "abc123"
+
+
+def test_queue_limit(client):
+    codes = [client.post("/api/jobs", json={"topic": "habits"}).status_code for _ in range(3)]
+    assert codes == [201, 201, 429]
+
+
+def test_private_urls_blocked(client, monkeypatch):
+    client.put("/api/settings", json={"comfyui_url": "http://127.0.0.1:8188"})  # fine on your own computer
+    monkeypatch.setattr(config, "BLOCK_PRIVATE_URLS", True)
+    for url in ("http://127.0.0.1:8188", "http://169.254.169.254/x", "http://10.0.0.5", "http://[::1]/"):
+        assert client.put("/api/settings", json={"comfyui_url": url}).status_code == 422, url
+        with pytest.raises(ValueError):
+            net.client().get(url)
 
 
 def llm_cfg(**values):

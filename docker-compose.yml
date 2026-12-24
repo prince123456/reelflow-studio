@@ -2,10 +2,12 @@ services:
   reelflow:
     build: .
     ports:
-      # Local only. To expose it, set APP_PASSWORD and ALLOWED_HOSTS and put HTTPS in front.
+      # Local only. To expose it, set ALLOWED_HOSTS and BLOCK_PRIVATE_URLS=1 and put HTTPS in front.
       - "127.0.0.1:8000:8000"
     environment:
-      APP_PASSWORD: ${APP_PASSWORD:-}
+      APP_SECRET: ${APP_SECRET:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      BLOCK_PRIVATE_URLS: ${BLOCK_PRIVATE_URLS:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v27.0}
     volumes:

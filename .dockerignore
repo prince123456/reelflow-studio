@@ -7,3 +7,5 @@ frontend/dist/
 .git/
 .venv/
 venv/
+
+**/app-secret

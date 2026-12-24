@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Cloud, Image, Plug, Save, Share2, Stamp, Trash2, Upload } from 'lucide-react'
-import { api, remember, remembered } from '../api.js'
+import { api } from '../api.js'
 
 // id, label, cost note, where to get a key
 const PROVIDERS = [
@@ -27,7 +27,6 @@ export default function Settings() {
   const [meta, setMeta] = useState({})
   const [status, setStatus] = useState('')
   const [comfy, setComfy] = useState(null)
-  const [keep, setKeep] = useState(() => Boolean(remembered()))
   const [logoVersion, setLogoVersion] = useState(Date.now())
   const fileInput = useRef(null)
 
@@ -45,12 +44,9 @@ export default function Settings() {
     try {
       const { logo_file: _, ...body } = values
       const saved = await api('/settings', { method: 'PUT', body })
-      remember(body, keep)
       setValues(saved.values)
       setMeta(saved)
-      const copy = remembered() ?? {}
-      const missed = keep && saved.secrets.some((k) => saved.values[k] && !copy[k])
-      setStatus(missed ? 'Saved. To remember keys you saved earlier, type them again and save.' : 'Saved')
+      setStatus('Saved')
     } catch (e) {
       setStatus(e.message)
     }
@@ -101,6 +97,7 @@ export default function Settings() {
 
   return (
     <div className="space-y-4 pb-20">
+      <p className="text-sm text-zinc-400">These settings belong to your account only. Keys are encrypted and are never shown again after you save them.</p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Section icon={Bot} title="LLM Configuration">
           {select('llm_provider', 'Provider', PROVIDERS.map(([id, label]) => [id, label]),
@@ -175,10 +172,6 @@ export default function Settings() {
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-800 bg-zinc-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <button className="btn-primary" onClick={save}><Save className="size-4" /> Save settings</button>
-          <label className="flex items-center gap-2 text-sm text-zinc-400" title="Stored unencrypted in this browser. Use only on your own device.">
-            <input type="checkbox" className="accent-violet-500" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-            Remember keys in this browser (own device only)
-          </label>
           <span className="text-sm text-zinc-400">{status}</span>
         </div>
       </div>

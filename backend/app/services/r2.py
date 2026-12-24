@@ -5,8 +5,11 @@ from pathlib import Path
 import boto3
 from botocore.config import Config
 
+from . import net
+
 
 def _client(cfg: dict):
+    net.check_url(cfg["r2_endpoint"])
     return boto3.client(
         "s3", endpoint_url=cfg["r2_endpoint"].rstrip("/"), aws_access_key_id=cfg["r2_access_key"],
         aws_secret_access_key=cfg["r2_secret_key"], region_name="auto",

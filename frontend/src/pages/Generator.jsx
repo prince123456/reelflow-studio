@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, Eye, Monitor, Rocket, Smartphone, Trash2 } from 'lucide-react'
-import { api, restoreSettings } from '../api.js'
+import { api } from '../api.js'
 import JobPanel, { isRunning } from '../components/JobPanel.jsx'
 
 const CATEGORIES = ['Motivation', 'Tech/AI', 'Facts', 'Finance', 'Tutorial/Explainer', 'Custom']
@@ -65,10 +65,7 @@ export default function Generator() {
   const generate = (auto_publish) => {
     const { customCategory, ...body } = form
     if (body.category === 'Custom') body.category = customCategory || 'Custom'
-    return act(async () => {
-      await restoreSettings() // the server may have slept since this page was opened
-      return api('/jobs', { method: 'POST', body: { ...body, auto_publish } })
-    })
+    return act(() => api('/jobs', { method: 'POST', body: { ...body, auto_publish } }))
   }
   const publish = (platforms) =>
     act(() => api(`/jobs/${job.id}/publish`, { method: 'POST', body: { platforms, instagram_16x9: form.instagram_16x9 } }))

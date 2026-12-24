@@ -64,6 +64,9 @@ export default function JobPanel({ job, platforms, onPublish }) {
         <p key={w} className="flex gap-2 text-sm text-amber-300"><AlertTriangle className="size-4 shrink-0" />{w}</p>
       ))}
 
+      {job.video_expired && !isRunning(job) && (
+        <p className="flex gap-2 text-sm text-amber-300"><AlertTriangle className="size-4 shrink-0" />The server no longer has this video. Generate it again.</p>
+      )}
       {job.video_url && (
         <>
           <video

@@ -7,5 +7,7 @@ services:
     envVars:
       - key: LITE_MODE
         value: "1"
-      - key: APP_PASSWORD
+      - key: APP_SECRET # encrypts users' API keys; changing it makes saved keys unreadable
         generateValue: true
+      - key: DATABASE_URL # Postgres connection string
+        sync: false

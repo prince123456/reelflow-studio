@@ -3,7 +3,7 @@ from pathlib import Path
 
 from . import settings_store
 from .config import SIZES
-from .db import get_job, update_job
+from .db import Logo, Session, get_job, update_job
 from .schemas import Script
 from .services import ffmpeg, meta, r2, youtube
 
@@ -16,8 +16,8 @@ def social_caption(script: Script, max_tags: int) -> str:
 
 
 def publish(job_id: str, workdir: Path, platforms: list[str], instagram_16x9: str) -> None:
-    cfg = settings_store.load()
     job = get_job(job_id)
+    cfg = settings_store.load(job.user_id)
     script = Script.model_validate(job.script)
     vertical = job.request["format"] == "9:16"
     results = dict(job.results or {})
@@ -56,7 +56,7 @@ def publish(job_id: str, workdir: Path, platforms: list[str], instagram_16x9: st
                         partial = workdir / "instagram.part.mp4"
                         ffmpeg.finalize(workdir / "video.mp4", workdir / "voice.wav",
                                         workdir / "subs_ig.ass" if (workdir / "subs_ig.ass").exists() else None,
-                                        partial, SIZES["9:16"], crop_from_wide=True, **logo_options(cfg))
+                                        partial, SIZES["9:16"], crop_from_wide=True, **logo_options(cfg, job.user_id, workdir))
                         partial.replace(file)
                 video_url = host(file)
                 keep.add(file)
@@ -86,9 +86,12 @@ def publish(job_id: str, workdir: Path, platforms: list[str], instagram_16x9: st
                 pass  # a lifecycle rule on the bucket is the backstop (see README)
 
 
-def logo_options(cfg: dict) -> dict:
-    from .config import UPLOADS
-
-    path = UPLOADS / cfg["logo_file"] if cfg["logo_file"] else None
-    return {"logo": path if path and path.exists() else None, "position": cfg["logo_position"],
+def logo_options(cfg: dict, user_id: str, workdir: Path) -> dict:
+    path = None
+    with Session() as s:
+        logo = s.get(Logo, user_id) if cfg["logo_file"] else None
+    if logo:
+        path = workdir / "logo.png"
+        path.write_bytes(logo.png)
+    return {"logo": path, "position": cfg["logo_position"],
             "opacity": int(cfg["logo_opacity"]), "scale": int(cfg["logo_scale"])}

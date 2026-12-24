@@ -17,8 +17,9 @@ tasks: queue.Queue = queue.Queue()
 
 
 def render_job(job_id: str) -> None:
-    cfg = settings_store.load()
-    req = JobRequest.model_validate(get_job(job_id).request)
+    job = get_job(job_id)
+    cfg = settings_store.load(job.user_id)
+    req = JobRequest.model_validate(job.request)
     size = SIZES[req.format]
     workdir = RENDERS / job_id
     workdir.mkdir(parents=True, exist_ok=True)
@@ -84,7 +85,7 @@ def render_job(job_id: str) -> None:
 
     step("rendering", 90, "Burning captions and watermark")
     final = workdir / "final.mp4"
-    ffmpeg.finalize(video, voice, subs, final, size, **logo_options(cfg))
+    ffmpeg.finalize(video, voice, subs, final, size, **logo_options(cfg, job.user_id, workdir))
     duration = ffmpeg.probe_duration(final)
     update_job(job_id, duration=duration, warnings=warnings, progress=95)
 
