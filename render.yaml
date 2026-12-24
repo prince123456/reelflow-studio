@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: reelflow-studio
+    runtime: docker
+    plan: free
+    region: singapore
+    envVars:
+      - key: LITE_MODE
+        value: "1"
+      - key: APP_PASSWORD
+        generateValue: true
+      - key: REELFLOW_LLM_PROVIDER
+        value: groq
+      - key: REELFLOW_LLM_API_KEY
+        sync: false
+      - key: REELFLOW_PEXELS_API_KEY
+        sync: false

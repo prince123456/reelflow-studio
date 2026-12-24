@@ -1,0 +1,18 @@
+services:
+  reelflow:
+    build: .
+    ports:
+      # Local only. To expose it, set APP_PASSWORD and ALLOWED_HOSTS and put HTTPS in front.
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v27.0}
+    volumes:
+      - reelflow-storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # ComfyUI on the host
+    restart: unless-stopped
+
+volumes:
+  reelflow-storage:
