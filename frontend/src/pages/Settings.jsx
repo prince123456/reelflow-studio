@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Cloud, Image, Plug, Save, Share2, Stamp, Trash2, Upload } from 'lucide-react'
-import { api } from '../api.js'
+import { api, remember, remembered } from '../api.js'
+
+// id, label, cost note, where to get a key
+const PROVIDERS = [
+  ['openrouter', 'OpenRouter (free models)', 'Free with the default model. Paid models are also available.', 'https://openrouter.ai/settings/keys'],
+  ['groq', 'Groq (free tier)', 'Free tier with daily limits.', 'https://console.groq.com/keys'],
+  ['gemini', 'Google Gemini (free tier)', 'Free tier with daily limits. Google may use free-tier content to improve its products.', 'https://aistudio.google.com/apikey'],
+  ['openai', 'OpenAI (paid)', 'Billed to your OpenAI account.', 'https://platform.openai.com/api-keys'],
+  ['anthropic', 'Claude by Anthropic (paid)', 'Billed to your Anthropic account.', 'https://platform.claude.com/settings/keys'],
+  ['custom', 'Other (OpenAI-compatible)', 'Any service with an OpenAI-compatible API. Enter its base URL and a model name.', ''],
+]
 
 function Section({ icon: Icon, title, hint, children }) {
   return (
@@ -17,6 +27,7 @@ export default function Settings() {
   const [meta, setMeta] = useState({})
   const [status, setStatus] = useState('')
   const [comfy, setComfy] = useState(null)
+  const [keep, setKeep] = useState(() => Boolean(remembered()))
   const [logoVersion, setLogoVersion] = useState(Date.now())
   const fileInput = useRef(null)
 
@@ -26,6 +37,7 @@ export default function Settings() {
 
   if (!values) return <p className="text-zinc-500">{status || 'Loading…'}</p>
 
+  const provider = PROVIDERS.find(([id]) => id === values.llm_provider) ?? PROVIDERS[0]
   const set = (key, value) => setValues((v) => ({ ...v, [key]: value }))
 
   async function save() {
@@ -33,9 +45,12 @@ export default function Settings() {
     try {
       const { logo_file: _, ...body } = values
       const saved = await api('/settings', { method: 'PUT', body })
+      remember(body, keep)
       setValues(saved.values)
       setMeta(saved)
-      setStatus('Saved')
+      const copy = remembered() ?? {}
+      const missed = keep && saved.secrets.some((k) => saved.values[k] && !copy[k])
+      setStatus(missed ? 'Saved. To remember keys you saved earlier, type them again and save.' : 'Saved')
     } catch (e) {
       setStatus(e.message)
     }
@@ -88,10 +103,15 @@ export default function Settings() {
     <div className="space-y-4 pb-20">
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Section icon={Bot} title="LLM Configuration">
-          {select('llm_provider', 'Provider', [['openrouter', 'OpenRouter'], ['groq', 'Groq'], ['gemini', 'Google Gemini']],
+          {select('llm_provider', 'Provider', PROVIDERS.map(([id, label]) => [id, label]),
             (v) => setValues((s) => ({ ...s, llm_provider: v, llm_model: '', llm_api_key: '' })))}
+          <p className="text-xs text-zinc-500">
+            {provider[2]}{' '}
+            {provider[3] && <a className="text-violet-300 hover:underline" href={provider[3]} target="_blank" rel="noreferrer">Get a key</a>}
+          </p>
+          {values.llm_provider === 'custom' && field('llm_base_url', 'Base URL', { placeholder: 'https://api.example.com/v1' })}
           {secret('llm_api_key', 'API key')}
-          {field('llm_model', 'Model name (blank = default)', { placeholder: meta.default_models?.[values.llm_provider] })}
+          {field('llm_model', values.llm_provider === 'custom' ? 'Model name' : 'Model name (blank = default)', { placeholder: meta.default_models?.[values.llm_provider] })}
         </Section>
 
         <Section icon={Image} title="Visuals" hint="ComfyUI is used when reachable, otherwise Pexels stock video.">
@@ -110,7 +130,8 @@ export default function Settings() {
             <textarea className="input h-48 font-mono text-xs" spellCheck={false} value={values.comfyui_workflow} onChange={(e) => set('comfyui_workflow', e.target.value)} />
           </label>
           <button className="text-xs text-violet-300 hover:underline" onClick={() => set('comfyui_workflow', meta.default_workflow)}>Reset to default workflow</button>
-          {secret('pexels_api_key', 'Pexels API key')}
+          {secret('pexels_api_key', 'Pexels API key (free)')}
+          <a className="text-xs text-violet-300 hover:underline" href="https://www.pexels.com/api/" target="_blank" rel="noreferrer">Get a free Pexels key</a>
         </Section>
 
         <Section icon={Stamp} title="Branding, Watermark & Captions">
@@ -154,6 +175,10 @@ export default function Settings() {
       <div className="fixed inset-x-0 bottom-0 border-t border-zinc-800 bg-zinc-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <button className="btn-primary" onClick={save}><Save className="size-4" /> Save settings</button>
+          <label className="flex items-center gap-2 text-sm text-zinc-400" title="Stored unencrypted in this browser. Use only on your own device.">
+            <input type="checkbox" className="accent-violet-500" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            Remember keys in this browser (own device only)
+          </label>
           <span className="text-sm text-zinc-400">{status}</span>
         </div>
       </div>

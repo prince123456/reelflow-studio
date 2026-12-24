@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from app import config, pipeline, publisher, settings_store
 from app.db import get_job
 from app.main import app
-from app.schemas import Script
-from app.services import ffmpeg, meta, net, r2, tts, visuals, youtube
+from app.schemas import JobRequest, Script
+from app.services import ffmpeg, llm, meta, net, r2, tts, visuals, youtube
 
 SCRIPT = {"title": "Small steps", "description": "Why they work.", "caption": "Start today",
           "hashtags": ["#focus", "habits"],
@@ -167,3 +167,68 @@ def test_render_needs_password():
     assert "Set APP_PASSWORD" in run().stderr
     out = run(APP_PASSWORD="pw").stdout
     assert "x.onrender.com" in out and "24" in out and "(720, 1280)" in out
+
+
+def llm_cfg(**values):
+    return {**settings_store.DEFAULTS, "llm_api_key": "k", **values}
+
+
+@pytest.mark.parametrize("provider,extra,url", [
+    ("openai", {}, "https://api.openai.com/v1/chat/completions"),
+    ("gemini", {}, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
+    ("custom", {"llm_base_url": "https://llm.example/v1/", "llm_model": "m"}, "https://llm.example/v1/chat/completions"),
+])
+def test_chat_providers(monkeypatch, provider, extra, url):
+    seen = []
+
+    def handler(request):
+        seen.append((str(request.url), json.loads(request.content)))
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(SCRIPT)}}]})
+
+    monkeypatch.setattr(net, "transport", httpx.MockTransport(handler))
+    script = llm.generate(JobRequest(topic="habits"), llm_cfg(llm_provider=provider, **extra))
+    assert script.title == "Small steps" and seen[0][0] == url
+    assert ("temperature" in seen[0][1]) == (provider != "openai")
+
+
+def claude_with(monkeypatch, status, *events):
+    import anthropic
+    import httpx2
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        if status != 200:
+            return httpx2.Response(status, json={"type": "error", "error": {"type": "e", "message": "bad"}})
+        body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    monkeypatch.setattr(llm, "claude_client", lambda key: anthropic.Anthropic(
+        api_key=key, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))))
+    return seen
+
+
+def claude_events(text, stop):
+    message = {"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "content": [],
+               "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+    return [{"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}},
+            {"type": "message_stop"}]
+
+
+def test_claude(monkeypatch):
+    req, cfg = JobRequest(topic="habits"), llm_cfg(llm_provider="anthropic")
+    seen = claude_with(monkeypatch, 200, *claude_events(json.dumps(SCRIPT), "end_turn"))
+    assert llm.generate(req, cfg).title == "Small steps"
+    assert seen[0]["model"] == "claude-opus-5-6" and seen[0]["fallbacks"] == "default"
+    llm.generate(req, {**cfg, "llm_model": "claude-haiku-5-5"})
+    assert "fallbacks" not in seen[1]
+    claude_with(monkeypatch, 200, *claude_events("", "refusal"))
+    with pytest.raises(RuntimeError, match="declined"):
+        llm.generate(req, cfg)
+    claude_with(monkeypatch, 401)
+    with pytest.raises(RuntimeError, match="rejected the API key"):
+        llm.generate(req, cfg)

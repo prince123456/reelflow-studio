@@ -47,7 +47,7 @@ Start with **Generate Preview Only**. It needs just an LLM key and a Pexels key 
 
 | Service | What you need |
 | --- | --- |
-| LLM | An OpenRouter, Groq or Gemini key. Defaults: `openrouter/free`, `openai/gpt-oss-120b`, `gemini-flash-latest`. Free models and limits change often. |
+| LLM | Free to start: OpenRouter (`openrouter/free`), Groq (`openai/gpt-oss-120b`) or Gemini (`gemini-flash-latest`). Paid: OpenAI (`gpt-6-luna`) or Claude (`claude-opus-5-6`). Or any OpenAI-compatible service, with its base URL. Models and free limits change often. |
 | Pexels | Free API key from pexels.com/api |
 | ComfyUI | Server URL. Set `ckpt_name` in the workflow to a checkpoint you have. |
 | Cloudflare R2 | Bucket, S3 API token (object read and write), and a public domain on the bucket |
@@ -97,7 +97,8 @@ The free plan has 512 MB RAM and 0.1 CPU, sleeps after 15 minutes without traffi
 
 - Set `LITE_MODE=1`: 720p at 24 fps, one FFmpeg thread, captions from voiceover timings instead of Whisper.
 - Set `APP_PASSWORD` (required on Render; the app refuses to start without it).
-- Put keys in the service's **Environment** tab, not on the Settings page, so they survive a wipe. Any setting works as `REELFLOW_<NAME>`: `REELFLOW_LLM_PROVIDER`, `REELFLOW_LLM_API_KEY`, `REELFLOW_PEXELS_API_KEY`, `REELFLOW_IG_USER_ID`, `REELFLOW_YT_REFRESH_TOKEN` and so on (names are in `backend/app/settings_store.py`).
+- Enter keys on the Settings page and tick **Remember keys in this browser**: the browser sends them back after a wipe. They are stored unencrypted there, so do this only on your own device.
+- Or put keys in the service's **Environment** tab, which survives a wipe for every browser. Any setting works as `REELFLOW_<NAME>`: `REELFLOW_LLM_PROVIDER`, `REELFLOW_LLM_API_KEY`, `REELFLOW_PEXELS_API_KEY`, `REELFLOW_IG_USER_ID`, `REELFLOW_YT_REFRESH_TOKEN` and so on (names are in `backend/app/settings_store.py`).
 - Keep the browser tab open while a video renders, and download it when it is done. Videos, history and the uploaded logo are lost when the service sleeps.
 
 **Secrets** are stored unencrypted in `storage/reelflow.db`. Protect and back up that folder accordingly.

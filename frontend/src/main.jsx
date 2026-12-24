@@ -4,10 +4,13 @@ import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { Clapperboard, Settings as SettingsIcon, Sparkles } from 'lucide-react'
 import Generator from './pages/Generator.jsx'
 import Settings from './pages/Settings.jsx'
+import { restoreSettings } from './api.js'
 import './index.css'
 
 const link = ({ isActive }) =>
   `flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-white'}`
+
+await restoreSettings().catch(() => {}) // the pages show their own errors
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

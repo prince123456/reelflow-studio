@@ -136,6 +136,7 @@ def read_settings():
     cfg = settings_store.load()
     return {
         "values": settings_store.public(),
+        "secrets": sorted(settings_store.SECRETS),
         "default_models": settings_store.DEFAULT_MODELS,
         "default_workflow": settings_store.DEFAULT_WORKFLOW,
         "platforms": {p: not settings_store.missing_for(p, cfg) for p in ("youtube", "instagram", "facebook")},
@@ -145,7 +146,7 @@ def read_settings():
 @app.put("/api/settings")
 def write_settings(values: dict[str, str]):
     choices = {
-        "llm_provider": ("openrouter", "groq", "gemini"),
+        "llm_provider": ("openrouter", "groq", "gemini", "openai", "anthropic", "custom"),
         "logo_position": ("top-left", "top-right", "bottom-left", "bottom-right"),
         "caption_engine": ("whisper", "tts", "none"),
         "whisper_model": ("tiny", "base", "small", "medium"),
@@ -158,7 +159,7 @@ def write_settings(values: dict[str, str]):
     for key, low, high in (("logo_opacity", 10, 100), ("logo_scale", 3, 50)):
         if key in values and not (values[key].isdigit() and low <= int(values[key]) <= high):
             raise HTTPException(422, f"{key} must be between {low} and {high}")
-    for key in ("comfyui_url", "r2_endpoint", "r2_public_url"):
+    for key in ("llm_base_url", "comfyui_url", "r2_endpoint", "r2_public_url"):
         if values.get(key) and not values[key].startswith(("http://", "https://")):
             raise HTTPException(422, f"{key} must start with http:// or https://")
     if values.get("comfyui_workflow"):

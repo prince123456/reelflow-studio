@@ -11,6 +11,8 @@ DEFAULT_MODELS = {
     "openrouter": "openrouter/free",
     "groq": "openai/gpt-oss-120b",
     "gemini": "gemini-flash-latest",
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-opus-5-6",
 }
 
 # Text-to-image graph in ComfyUI "API format". Change ckpt_name to a model you have.
@@ -31,6 +33,7 @@ DEFAULTS: dict[str, str] = {
     "llm_provider": "openrouter",
     "llm_api_key": "",
     "llm_model": "",
+    "llm_base_url": "",
     "comfyui_url": "",
     "comfyui_workflow": DEFAULT_WORKFLOW,
     "pexels_api_key": "",
