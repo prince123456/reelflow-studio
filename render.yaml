@@ -3,7 +3,7 @@ services:
     name: reelflow-studio
     runtime: docker
     plan: free
-    region: singapore
+    region: virginia # next to the Neon database (AWS us-east-1)
     envVars:
       - key: LITE_MODE
         value: "1"
